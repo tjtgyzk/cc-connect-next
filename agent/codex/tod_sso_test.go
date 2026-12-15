@@ -573,8 +573,18 @@ func TestBootstrapSessionUserBuildsEnv(t *testing.T) {
 	if err != nil {
 		t.Fatalf("BootstrapSessionUser() error = %v", err)
 	}
-	if len(env) != 1 || env[0] != "MULTICA_SSO_TOKEN=cached-token" {
-		t.Fatalf("env = %#v", env)
+	want := []string{
+		"MULTICA_SSO_TOKEN=cached-token",
+		"NIO_TOD_SSO_TOKEN=cached-token",
+		"LUBAN_CREDENTIAL_SSO_TOKEN_ENV=MULTICA_SSO_TOKEN",
+	}
+	if len(env) != len(want) {
+		t.Fatalf("env = %#v, want %#v", env, want)
+	}
+	for i := range want {
+		if env[i] != want[i] {
+			t.Fatalf("env = %#v, want %#v", env, want)
+		}
 	}
 }
 
@@ -589,6 +599,172 @@ func TestBootstrapSessionUserSkipsOtherPlatforms(t *testing.T) {
 	}, nil)
 	if err != nil || len(env) != 0 {
 		t.Fatalf("env = %#v, err = %v", env, err)
+	}
+}
+
+func TestTodSSOManagerValidatesCachedTokenAndRefreshes(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("fake tod-sso shell script is POSIX-only")
+	}
+	dir := t.TempDir()
+	script := filepath.Join(dir, "tod-sso")
+	body := "#!/bin/sh\n" +
+		"if [ \"$1\" = \"refresh\" ]; then\n" +
+		"  mkdir -p \"$HOME/.config/nio-tod-sso\" \"$HOME/Library/Application Support/nio-tod-sso\"\n" +
+		"  printf '%s' '{\"access_token\":\"refreshed-token\",\"refresh_token\":\"refreshed-rt\",\"expires_at\":\"2030-01-01T00:00:00Z\",\"refresh_url\":\"https://example.test/refresh\"}' > \"$HOME/.config/nio-tod-sso/credentials.json\"\n" +
+		"  cp \"$HOME/.config/nio-tod-sso/credentials.json\" \"$HOME/Library/Application Support/nio-tod-sso/credentials.json\"\n" +
+		"  exit 0\n" +
+		"fi\n" +
+		"exit 1\n"
+	if err := os.WriteFile(script, []byte(body), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	m := &todSSOManager{
+		cfg:          todSSOConfig{enabled: true, cacheDir: filepath.Join(dir, "cache"), binary: script},
+		cache:        make(map[string]todSSOCredential),
+		cacheModTime: make(map[string]time.Time),
+		now:          time.Now,
+	}
+	m.storeCredential(todSSOCredential{
+		UserID:       "ou_refresh",
+		Token:        "old-token",
+		RefreshToken: "old-rt",
+		ExpiresAt:    "2030-01-01T00:00:00Z",
+		UpdatedAt:    time.Now().Add(-time.Hour),
+	})
+	token, err := m.TokenForUser(context.Background(), core.SessionUserContext{UserID: "ou_refresh", Platform: "feishu"}, nil)
+	if err != nil {
+		t.Fatalf("TokenForUser() error = %v", err)
+	}
+	if token != "refreshed-token" {
+		t.Fatalf("token = %q, want refreshed-token", token)
+	}
+	cached, ok := m.loadCredential("ou_refresh")
+	if !ok || cached.Token != "refreshed-token" || cached.RefreshToken != "refreshed-rt" {
+		t.Fatalf("cache was not refreshed: %+v", cached)
+	}
+}
+
+func TestTodSSOManagerInvalidCachedTokenForcesLogin(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("fake tod-sso shell script is POSIX-only")
+	}
+	dir := t.TempDir()
+	tokenFile := filepath.Join(dir, "env")
+	credentialFile := filepath.Join(dir, "credentials.json")
+	script := filepath.Join(dir, "tod-sso")
+	body := "#!/bin/sh\n" +
+		"if [ \"$1\" = \"refresh\" ]; then\n" +
+		"  echo '{\"status\":\"login_required\"}' >&2\n" +
+		"  exit 10\n" +
+		"fi\n" +
+		"if [ \"$1\" = \"login\" ]; then\n" +
+		"  echo 'Open this URL in your browser to sign in:' >&2\n" +
+		"  echo 'https://example.test/login' >&2\n" +
+		"  sleep 0.1\n" +
+		"  printf \"export NIO_TOD_SSO_TOKEN='fresh-token'\\n\" > " + shellQuote(tokenFile) + "\n" +
+		"  printf '{\"access_token\":\"fresh-token\",\"refresh_token\":\"fresh-rt\",\"expires_at\":\"2030-01-01T00:00:00Z\",\"refresh_url\":\"https://example.test/refresh\"}\\n' > " + shellQuote(credentialFile) + "\n" +
+		"  exit 0\n" +
+		"fi\n" +
+		"exit 1\n"
+	if err := os.WriteFile(script, []byte(body), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	m := &todSSOManager{
+		cfg: todSSOConfig{
+			enabled: true, binary: script, cacheDir: filepath.Join(dir, "cache"),
+			timeout: 5 * time.Second, forceLogin: true, platforms: map[string]bool{"feishu": true},
+		},
+		cache:               make(map[string]todSSOCredential),
+		cacheModTime:        make(map[string]time.Time),
+		pending:             make(map[string]*pendingLogin),
+		localTokenFile:      func() string { return tokenFile },
+		localCredentialFile: func() string { return credentialFile },
+		now:                 time.Now,
+	}
+	m.storeCredential(todSSOCredential{
+		UserID:       "ou_invalid",
+		Token:        "revoked-token",
+		RefreshToken: "revoked-rt",
+		ExpiresAt:    "2030-01-01T00:00:00Z",
+		UpdatedAt:    time.Now().Add(-time.Hour),
+	})
+	token, err := m.TokenForUser(context.Background(), core.SessionUserContext{UserID: "ou_invalid", Platform: "feishu"}, nil)
+	if err != nil {
+		t.Fatalf("TokenForUser() error = %v", err)
+	}
+	if token != "fresh-token" {
+		t.Fatalf("token = %q, want fresh-token", token)
+	}
+	cached, ok := m.loadCredential("ou_invalid")
+	if !ok || cached.Token != "fresh-token" {
+		t.Fatalf("cache was not replaced after login: %+v", cached)
+	}
+}
+
+func TestTodSSOManagerTransientRefreshKeepsCache(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("fake tod-sso shell script is POSIX-only")
+	}
+	dir := t.TempDir()
+	script := filepath.Join(dir, "tod-sso")
+	body := "#!/bin/sh\n" +
+		"if [ \"$1\" = \"refresh\" ]; then\n" +
+		"  echo 'temporary refresh failure' >&2\n" +
+		"  exit 11\n" +
+		"fi\n" +
+		"exit 1\n"
+	if err := os.WriteFile(script, []byte(body), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	m := &todSSOManager{
+		cfg:          todSSOConfig{enabled: true, cacheDir: filepath.Join(dir, "cache"), binary: script},
+		cache:        make(map[string]todSSOCredential),
+		cacheModTime: make(map[string]time.Time),
+		now:          time.Now,
+	}
+	m.storeCredential(todSSOCredential{
+		UserID:       "ou_transient",
+		Token:        "cached-token",
+		RefreshToken: "cached-rt",
+		ExpiresAt:    "2030-01-01T00:00:00Z",
+		UpdatedAt:    time.Now().Add(-time.Hour),
+	})
+	token, err := m.TokenForUser(context.Background(), core.SessionUserContext{UserID: "ou_transient", Platform: "feishu"}, nil)
+	if err != nil {
+		t.Fatalf("TokenForUser() error = %v", err)
+	}
+	if token != "cached-token" {
+		t.Fatalf("token = %q, want cached-token", token)
+	}
+}
+
+func TestTodSSOManagerSkipsValidationForFreshCache(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("fake tod-sso shell script is POSIX-only")
+	}
+	dir := t.TempDir()
+	marker := filepath.Join(dir, "invoked")
+	script := filepath.Join(dir, "tod-sso")
+	body := "#!/bin/sh\n" +
+		"echo invoked > " + shellQuote(marker) + "\n" +
+		"exit 1\n"
+	if err := os.WriteFile(script, []byte(body), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	m := &todSSOManager{
+		cfg:          todSSOConfig{enabled: true, cacheDir: filepath.Join(dir, "cache"), binary: script},
+		cache:        make(map[string]todSSOCredential),
+		cacheModTime: make(map[string]time.Time),
+		now:          time.Now,
+	}
+	m.storeToken("ou_fresh", "fresh-cached")
+	token, err := m.TokenForUser(context.Background(), core.SessionUserContext{UserID: "ou_fresh", Platform: "feishu"}, nil)
+	if err != nil || token != "fresh-cached" {
+		t.Fatalf("token = %q, err = %v", token, err)
+	}
+	if _, err := os.Stat(marker); err == nil {
+		t.Fatal("tod-sso was invoked for a freshly stored cache entry")
 	}
 }
 
