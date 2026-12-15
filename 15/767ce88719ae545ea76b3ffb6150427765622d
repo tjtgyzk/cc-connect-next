@@ -1,0 +1,35 @@
+agent/codex/tod_sso.go
+  s_da8c471b2043f6::t_4665bfa6c7d2f6 842,870,881
+  s_da8c471b2043f6::t_0e85f61a4ad162 401-550,552-566
+  s_da8c471b2043f6::t_35650cf09d0e2c 32-34,37-38,67
+  s_da8c471b2043f6::t_1051ec5662fda8 551
+  s_da8c471b2043f6::t_3c249865d0b4e7 26-31,307-315
+  s_da8c471b2043f6::t_2c5ab6a2b93492 322-323,325-347
+agent/codex/tod_sso_test.go
+  s_da8c471b2043f6::t_e131c2c9d840d6 576-587
+  s_da8c471b2043f6::t_970fa8db6a9279 605-770
+docs/configuration.md
+  s_da8c471b2043f6::t_54f7143ad7bd40 2126
+config.example.toml
+  s_da8c471b2043f6::t_89e218933f8d6a 1713-1715,1724-1726
+agent/codex/option_schema.go
+  s_da8c471b2043f6::t_8c48f17aa8678c 25-26
+docs/configuration.zh-CN.md
+  s_da8c471b2043f6::t_54f7143ad7bd40 2126
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "15767ce88719ae545ea76b3ffb6150427765622d",
+  "prompts": {},
+  "sessions": {
+    "s_da8c471b2043f6": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1cee3-e9c8-7800-a105-2dd285d85092",
+        "model": "DeepSeek-V4.1-Flash"
+      },
+      "human_author": "phil.ma <phil.ma@nio.com>"
+    }
+  }
+}
