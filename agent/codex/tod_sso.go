@@ -26,15 +26,12 @@ const (
 	todSSOTokenEnv        = "MULTICA_SSO_TOKEN"
 	todSSONioTokenEnv     = "NIO_TOD_SSO_TOKEN"
 	lubanCredentialEnvVar = "LUBAN_CREDENTIAL_SSO_TOKEN_ENV"
+	todSSOUserIDEnv       = "CC_TOD_SSO_USER_ID"
+	todSSOPlatformEnv     = "CC_TOD_SSO_PLATFORM"
 	defaultTodSSOBinary   = "tod-sso"
 	defaultTodSSOTimeout  = 5 * time.Minute
 	todSSOLoginURLPrefix  = "Queqiao TOD SSO login URL:"
-	// A freshly stored credential is trusted for a short grace period so the
-	// login flow does not immediately refresh the token it just obtained.
-	todSSOCacheValidateAfter = 30 * time.Second
 )
-
-var errTodSSOLoginRequired = errors.New("tod-sso cached credential rejected; login required")
 
 // todSSOConfig controls per-user TOD SSO credential injection for Codex.
 //
@@ -64,7 +61,6 @@ type todSSOCredential struct {
 	Token        string    `json:"token"`
 	RefreshToken string    `json:"refresh_token,omitempty"`
 	ExpiresAt    string    `json:"expires_at,omitempty"`
-	RefreshURL   string    `json:"refresh_url,omitempty"`
 	UpdatedAt    time.Time `json:"updated_at"`
 
 	// accessTokenMatches reports whether tod-sso's env file and
@@ -312,7 +308,26 @@ func (a *Agent) BootstrapSessionUser(ctx context.Context, user core.SessionUserC
 		todSSOTokenEnv + "=" + token,
 		todSSONioTokenEnv + "=" + token,
 		lubanCredentialEnvVar + "=" + todSSOTokenEnv,
+		todSSOUserIDEnv + "=" + user.UserID,
+		todSSOPlatformEnv + "=" + user.Platform,
 	}, nil
+}
+
+// ReauthenticateSessionUser discards a token rejected by a downstream tool and
+// starts a fresh interactive login for that user. The Engine calls this when a
+// luban-cli/ndb-cli invocation reports an authentication failure.
+func (a *Agent) ReauthenticateSessionUser(ctx context.Context, user core.SessionUserContext, notify func(core.MsgKey, ...interface{})) error {
+	a.mu.RLock()
+	manager := a.todSSO
+	a.mu.RUnlock()
+	if manager == nil || !manager.enabledFor(user.Platform) || strings.TrimSpace(user.UserID) == "" {
+		return nil
+	}
+	slog.Info("codex: tod_sso reauthentication requested",
+		"platform", user.Platform, "user_id", user.UserID)
+	manager.invalidateCredential(user.UserID)
+	_, err := manager.TokenForUser(ctx, user, notify)
+	return err
 }
 
 // TokenForUser returns a cached token, or starts a forced browser login and
@@ -322,29 +337,10 @@ func (m *todSSOManager) TokenForUser(ctx context.Context, user core.SessionUserC
 	cred, ok := m.loadCredential(user.UserID)
 	if ok && strings.TrimSpace(cred.Token) != "" && !m.credentialExpired(cred) {
 		slog.Info("codex: tod_sso cache hit", "user_id", user.UserID)
-		if !m.shouldValidateCredential(cred) {
-			return cred.Token, nil
-		}
-		token, err := m.validateCachedCredential(ctx, cred)
-		switch {
-		case err == nil && token != "":
-			slog.Info("codex: tod_sso cache validated and refreshed",
-				"user_id", user.UserID, "expires_at", cred.ExpiresAt)
-			return token, nil
-		case errors.Is(err, errTodSSOLoginRequired):
-			// The JWT has not expired by clock, but the SSO session/refresh
-			// token was revoked server-side. Drop the cache and force a fresh
-			// browser login before Codex starts.
-			slog.Warn("codex: tod_sso cached credential rejected by server; invalidating cache",
-				"user_id", user.UserID)
-			m.invalidateCredential(user.UserID)
-		default:
-			// Transient validation failure (network, CLI timeout, binary
-			// missing). Do not force a login; keep serving the cached token.
-			slog.Warn("codex: tod_sso cache validation failed; using cached token",
-				"user_id", user.UserID, "error", err)
-			return cred.Token, nil
-		}
+		return cred.Token, nil
+	}
+	if ok && strings.TrimSpace(cred.Token) != "" {
+		slog.Info("codex: tod_sso cache expired; login required", "user_id", user.UserID)
 	}
 	slog.Info("codex: tod_sso cache miss", "user_id", user.UserID)
 
@@ -396,159 +392,6 @@ func (m *todSSOManager) pendingFor(userID string) *pendingLogin {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.pending[userID]
-}
-
-// shouldValidateCredential limits server-side validation to once per short
-// interval. Freshly obtained credentials are trusted immediately so the login
-// flow does not refresh the token it just received.
-func (m *todSSOManager) shouldValidateCredential(cred todSSOCredential) bool {
-	if cred.UpdatedAt.IsZero() {
-		return true
-	}
-	now := time.Now
-	if m.now != nil {
-		now = m.now
-	}
-	return now().Sub(cred.UpdatedAt) >= todSSOCacheValidateAfter
-}
-
-// validateCachedCredential verifies a cached credential against tod-sso's
-// refresh endpoint. A cached JWT can still be unexpired while its SSO session
-// has been revoked server-side; refresh is the only cheap way to detect that.
-// On success the rotated access/refresh tokens are written back to the cache.
-func (m *todSSOManager) validateCachedCredential(ctx context.Context, cred todSSOCredential) (string, error) {
-	binary := strings.TrimSpace(m.cfg.binary)
-	if binary == "" {
-		return "", errors.New("tod-sso binary is not configured")
-	}
-	temp, err := os.MkdirTemp("", "cc-connect-next-tod-sso-refresh-*")
-	if err != nil {
-		return "", fmt.Errorf("create tod-sso refresh dir: %w", err)
-	}
-	defer os.RemoveAll(temp)
-
-	// tod-sso resolves its config dir with os.UserConfigDir(): ~/.config on
-	// Linux and ~/Library/Application Support on macOS. Populate both so tests
-	// and production hosts behave identically.
-	configDirs := []string{
-		filepath.Join(temp, ".config", "nio-tod-sso"),
-		filepath.Join(temp, "Library", "Application Support", "nio-tod-sso"),
-	}
-	realDir := filepath.Dir(m.tokenFilePath())
-	realConfig, _ := os.ReadFile(filepath.Join(realDir, "config.json"))
-	refreshURL := strings.TrimSpace(cred.RefreshURL)
-	if refreshURL == "" {
-		// Legacy cache entries did not persist refresh_url.
-		if data, readErr := os.ReadFile(filepath.Join(realDir, "credentials.json")); readErr == nil {
-			var stored struct {
-				RefreshURL string `json:"refresh_url"`
-			}
-			if json.Unmarshal(data, &stored) == nil {
-				refreshURL = strings.TrimSpace(stored.RefreshURL)
-			}
-		}
-	}
-	payload, err := json.Marshal(map[string]any{
-		"managed_preferred": true,
-		"access_token":      cred.Token,
-		"refresh_token":     cred.RefreshToken,
-		"expires_at":        cred.ExpiresAt,
-		"refresh_url":       refreshURL,
-	})
-	if err != nil {
-		return "", fmt.Errorf("encode tod-sso refresh credentials: %w", err)
-	}
-	for _, dir := range configDirs {
-		if err := os.MkdirAll(dir, 0o700); err != nil {
-			return "", fmt.Errorf("create tod-sso config dir: %w", err)
-		}
-		if len(realConfig) > 0 {
-			_ = os.WriteFile(filepath.Join(dir, "config.json"), realConfig, 0o600)
-		}
-		if err := os.WriteFile(filepath.Join(dir, "credentials.json"), payload, 0o600); err != nil {
-			return "", fmt.Errorf("write tod-sso refresh credentials: %w", err)
-		}
-	}
-
-	runCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(runCtx, binary, "refresh", "--force", "--json", "-timeout", "15s")
-	cmd.Env = withoutSSOEnv(os.Environ())
-	cmd.Env = setEnvEntry(cmd.Env, "HOME", temp)
-	cmd.Env = setEnvEntry(cmd.Env, "XDG_CONFIG_HOME", filepath.Join(temp, ".config"))
-	out, runErr := cmd.CombinedOutput()
-	if runErr != nil {
-		var exitErr *exec.ExitError
-		if errors.As(runErr, &exitErr) {
-			switch exitErr.ExitCode() {
-			case 10:
-				return "", errTodSSOLoginRequired
-			case 11:
-				return "", fmt.Errorf("tod-sso refresh transient failure: %s", redactTodSSOOutput(out))
-			}
-		}
-		if runCtx.Err() != nil {
-			return "", fmt.Errorf("tod-sso refresh timed out: %w", runCtx.Err())
-		}
-		return "", fmt.Errorf("tod-sso refresh failed: %w: %s", runErr, redactTodSSOOutput(out))
-	}
-
-	for _, dir := range configDirs {
-		newCred, ok := readTodSSOCredentialsFile(filepath.Join(dir, "credentials.json"))
-		if !ok {
-			continue
-		}
-		m.storeCredential(todSSOCredential{
-			UserID:       cred.UserID,
-			UserName:     cred.UserName,
-			Platform:     cred.Platform,
-			Token:        newCred.Token,
-			RefreshToken: newCred.RefreshToken,
-			ExpiresAt:    newCred.ExpiresAt,
-			RefreshURL:   newCred.RefreshURL,
-		})
-		slog.Info("codex: tod_sso cache refreshed",
-			"user_id", cred.UserID,
-			"has_refresh_token", strings.TrimSpace(newCred.RefreshToken) != "",
-			"expires_at", newCred.ExpiresAt)
-		return newCred.Token, nil
-	}
-	return "", errors.New("tod-sso refresh succeeded but produced no credential")
-}
-
-// readTodSSOCredentialsFile parses tod-sso's own credentials.json, whose
-// access token field is named access_token rather than the cache's token.
-func readTodSSOCredentialsFile(path string) (todSSOCredential, bool) {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return todSSOCredential{}, false
-	}
-	var stored struct {
-		AccessToken  string `json:"access_token"`
-		RefreshToken string `json:"refresh_token"`
-		ExpiresAt    string `json:"expires_at"`
-		RefreshURL   string `json:"refresh_url"`
-	}
-	if json.Unmarshal(data, &stored) != nil {
-		return todSSOCredential{}, false
-	}
-	if strings.TrimSpace(stored.AccessToken) == "" {
-		return todSSOCredential{}, false
-	}
-	return todSSOCredential{
-		Token:        strings.TrimSpace(stored.AccessToken),
-		RefreshToken: strings.TrimSpace(stored.RefreshToken),
-		ExpiresAt:    strings.TrimSpace(stored.ExpiresAt),
-		RefreshURL:   strings.TrimSpace(stored.RefreshURL),
-	}, true
-}
-
-func redactTodSSOOutput(out []byte) string {
-	text := strings.TrimSpace(string(out))
-	if len(text) > 500 {
-		text = text[len(text)-500:]
-	}
-	return text
 }
 
 func (m *todSSOManager) invalidateCredential(userID string) {
@@ -839,7 +682,6 @@ func (m *todSSOManager) readLocalCredentialWithRetry() (todSSOCredential, error)
 		// login must never be attached to it.
 		last.RefreshToken = ""
 		last.ExpiresAt = ""
-		last.RefreshURL = ""
 		return last, nil
 	}
 	if lastErr == nil {
@@ -867,7 +709,6 @@ func (m *todSSOManager) readLocalCredential() (todSSOCredential, error) {
 				AccessToken  string `json:"access_token"`
 				RefreshToken string `json:"refresh_token"`
 				ExpiresAt    string `json:"expires_at"`
-				RefreshURL   string `json:"refresh_url"`
 			}
 			if json.Unmarshal(raw, &stored) == nil {
 				if cred.Token == "" {
@@ -878,7 +719,6 @@ func (m *todSSOManager) readLocalCredential() (todSSOCredential, error) {
 				if cred.accessTokenMatches {
 					cred.RefreshToken = strings.TrimSpace(stored.RefreshToken)
 					cred.ExpiresAt = strings.TrimSpace(stored.ExpiresAt)
-					cred.RefreshURL = strings.TrimSpace(stored.RefreshURL)
 				}
 			}
 		}
@@ -1044,18 +884,8 @@ func (m *todSSOManager) credentialExpired(cred todSSOCredential) bool {
 // tokenExpired decodes the JWT exp claim when the credential is a JWT. Opaque
 // or malformed tokens are treated as usable; tod-sso remains the authority.
 func (m *todSSOManager) tokenExpired(token string) bool {
-	parts := strings.Split(token, ".")
-	if len(parts) != 3 {
-		return false
-	}
-	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
-	if err != nil {
-		return false
-	}
-	var claims struct {
-		Exp int64 `json:"exp"`
-	}
-	if err := json.Unmarshal(payload, &claims); err != nil || claims.Exp == 0 {
+	exp := jwtExpiry(token)
+	if exp == 0 {
 		return false
 	}
 	now := time.Now
@@ -1063,7 +893,25 @@ func (m *todSSOManager) tokenExpired(token string) bool {
 		now = m.now
 	}
 	// Refresh a little early so a token cannot expire mid-turn.
-	return now().Unix() >= claims.Exp-60
+	return now().Unix() >= exp-60
+}
+
+func jwtExpiry(token string) int64 {
+	parts := strings.Split(token, ".")
+	if len(parts) != 3 {
+		return 0
+	}
+	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		return 0
+	}
+	var claims struct {
+		Exp int64 `json:"exp"`
+	}
+	if json.Unmarshal(payload, &claims) != nil {
+		return 0
+	}
+	return claims.Exp
 }
 
 func (m *todSSOManager) storeToken(userID, token string) {

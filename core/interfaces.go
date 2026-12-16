@@ -185,6 +185,14 @@ type SessionUserBootstrapper interface {
 	BootstrapSessionUser(ctx context.Context, user SessionUserContext, notify func(MsgKey, ...interface{})) ([]string, error)
 }
 
+// SessionUserReauthenticator is an optional interface for agents that can
+// discard a rejected per-user credential and start a new interactive login.
+// The Engine calls it when a downstream tool reports that the injected token is
+// no longer valid.
+type SessionUserReauthenticator interface {
+	ReauthenticateSessionUser(ctx context.Context, user SessionUserContext, notify func(MsgKey, ...interface{})) error
+}
+
 // ErrSessionUserBootstrapPending tells the Engine that the user was notified
 // and must complete an out-of-band action (for example, a browser sign-in)
 // before the Agent process can start. The turn ends quietly: the user already

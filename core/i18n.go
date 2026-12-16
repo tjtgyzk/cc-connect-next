@@ -290,6 +290,8 @@ const (
 	MsgTODSSOLoginPending  MsgKey = "tod_sso_login_pending"
 	MsgTODSSOLoggedIn      MsgKey = "tod_sso_logged_in"
 	MsgTODSSOLoginFailed   MsgKey = "tod_sso_login_failed"
+	MsgTODSSOAuthExpired   MsgKey = "tod_sso_auth_expired"
+	MsgTODSSOAuthRefreshed MsgKey = "tod_sso_auth_refreshed"
 
 	MsgTTSNotEnabled MsgKey = "tts_not_enabled"
 	MsgTTSStatus     MsgKey = "tts_status"
@@ -1847,6 +1849,20 @@ var messages = map[MsgKey]map[Language]string{
 		LangTraditionalChinese: "❌ TOD SSO 登入失敗：%v",
 		LangJapanese:           "❌ TOD SSO ログインに失敗しました: %v",
 		LangSpanish:            "❌ Error al iniciar sesión en TOD SSO: %v",
+	},
+	MsgTODSSOAuthExpired: {
+		LangEnglish:            "🔐 The Luban/TOD SSO credential was rejected. Starting a new sign-in; please wait…",
+		LangChinese:            "🔐 检测到 Luban/TOD SSO 凭据已失效，正在重新发起登录，请稍候…",
+		LangTraditionalChinese: "🔐 偵測到 Luban/TOD SSO 憑據已失效，正在重新發起登入，請稍候…",
+		LangJapanese:           "🔐 Luban/TOD SSO の認証情報が拒否されました。再ログインを開始します。しばらくお待ちください…",
+		LangSpanish:            "🔐 La credencial de Luban/TOD SSO fue rechazada. Iniciando un nuevo inicio de sesión; espere…",
+	},
+	MsgTODSSOAuthRefreshed: {
+		LangEnglish:            "✅ TOD SSO credential updated. Please resend your previous question.",
+		LangChinese:            "✅ TOD SSO 凭据已更新，请重新发送刚才的问题。",
+		LangTraditionalChinese: "✅ TOD SSO 憑據已更新，請重新傳送剛才的問題。",
+		LangJapanese:           "✅ TOD SSO 認証情報を更新しました。前の質問を再送してください。",
+		LangSpanish:            "✅ Credencial de TOD SSO actualizada. Vuelva a enviar su pregunta anterior.",
 	},
 	MsgVoiceTranscribing: {
 		LangEnglish:            "🎙 Transcribing voice message...",

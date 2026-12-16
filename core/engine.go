@@ -4538,6 +4538,60 @@ func (e *Engine) agentSessionNeedsStart(interactiveKey string, session *Session)
 	return currentID != "" && (wantID == "" || wantID != currentID)
 }
 
+// handleTODSSOAuthExpired reacts to a downstream tool reporting that the
+// injected per-user credential is no longer valid. The running Agent process
+// cannot receive a new environment, so the Engine closes it, starts a fresh
+// login for the user, and asks the user to resend after the login succeeds.
+func (e *Engine) handleTODSSOAuthExpired(state *interactiveState, event Event) {
+	state.mu.Lock()
+	p := state.platform
+	replyCtx := state.replyCtx
+	sessionKey := state.currentSessionKey
+	userID := event.AuthUserID
+	platform := event.AuthPlatform
+	agent := state.agent
+	agentSession := state.agentSession
+	if userID == "" {
+		userID = state.currentUserID
+	}
+	if platform == "" && p != nil {
+		platform = p.Name()
+	}
+	state.mu.Unlock()
+	if p == nil {
+		return
+	}
+	slog.Warn("tod_sso: downstream token rejected; restarting session after login",
+		"platform", platform, "user_id", userID, "session", sessionKey)
+	e.send(p, replyCtx, e.i18n.T(MsgTODSSOAuthExpired))
+	if agentSession != nil {
+		_ = agentSession.Close()
+	}
+	reauth, ok := agent.(SessionUserReauthenticator)
+	if !ok {
+		return
+	}
+	user := SessionUserContext{
+		Platform:   platform,
+		SessionKey: sessionKey,
+		UserID:     userID,
+	}
+	notify := func(key MsgKey, args ...interface{}) {
+		text := e.i18n.Tf(key, args...)
+		if err := e.sendWithError(p, replyCtx, text); err != nil {
+			slog.Warn("tod_sso: notify user failed", "key", key, "error", err)
+		}
+	}
+	go func() {
+		if err := reauth.ReauthenticateSessionUser(e.ctx, user, notify); err != nil {
+			slog.Warn("tod_sso: reauthentication failed", "user_id", userID, "error", err)
+			e.send(p, replyCtx, e.i18n.Tf(MsgTODSSOLoginFailed, err))
+			return
+		}
+		e.send(p, replyCtx, e.i18n.T(MsgTODSSOAuthRefreshed))
+	}()
+}
+
 // prepareSessionUserBootstrap asks an Agent for per-user environment entries
 // before it starts a new process. The second return value is false when the
 // caller must abandon the turn because preparation failed (the user was
@@ -6229,6 +6283,7 @@ func (t *turnProcessor) run() {
 		sendWorkspaceWithError:    sendWorkspaceWithError,
 	}
 
+	authExpiredHandled := false
 	for {
 		switch pendingTerminal {
 		case turnTerminalChannelClosed:
@@ -6381,6 +6436,11 @@ func (t *turnProcessor) run() {
 			}
 		case EventToolResult:
 			t.handleToolResult(event, p, hasRichCard, turnDisplay, cp)
+		case EventAuthExpired:
+			if !authExpiredHandled {
+				authExpiredHandled = true
+				e.handleTODSSOAuthExpired(state, event)
+			}
 
 		case EventText:
 			presentation.handleText()

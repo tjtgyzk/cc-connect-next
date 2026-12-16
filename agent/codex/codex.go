@@ -548,19 +548,27 @@ func (a *Agent) StartSession(ctx context.Context, sessionID string) (core.AgentS
 
 	if backend == "app_server" {
 		return newAppServerSession(ctx, appServerSessionParams{
-			url:                appServerURL,
-			cliBin:             cliBin,
-			cliExtraArgs:       cliExtraArgs,
-			workDir:            workDir,
-			model:              model,
-			contextWindow:      contextWindow,
-			effort:             reasoningEffort,
-			serviceTier:        serviceTier,
-			mode:               mode,
-			resumeID:           sessionID,
-			baseURL:            baseURL,
-			modelProvider:      provName,
-			extraEnv:           extraEnv,
+			url:           appServerURL,
+			cliBin:        cliBin,
+			cliExtraArgs:  cliExtraArgs,
+			workDir:       workDir,
+			model:         model,
+			contextWindow: contextWindow,
+			effort:        reasoningEffort,
+			serviceTier:   serviceTier,
+			mode:          mode,
+			resumeID:      sessionID,
+			baseURL:       baseURL,
+			modelProvider: provName,
+			extraEnv:      extraEnv,
+			onAuthFailure: func(userID string) {
+				a.mu.RLock()
+				manager := a.todSSO
+				a.mu.RUnlock()
+				if manager != nil {
+					manager.invalidateCredential(userID)
+				}
+			},
 			codexHome:          codexHome,
 			systemPrompt:       systemPrompt,
 			appendPrompt:       appendPrompt,

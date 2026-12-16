@@ -164,6 +164,10 @@ type appServerSession struct {
 	baseURL            string
 	modelProvider      string
 	extraEnv           []string
+	todSSOUserID       string
+	todSSOPlatform     string
+	onAuthFailure      func(userID string)
+	authFailureOnce    sync.Once
 	codexHome          string
 	promptPreamble     string
 	sessionTitlePrefix string
@@ -261,6 +265,7 @@ type appServerSessionParams struct {
 	baseURL            string
 	modelProvider      string
 	extraEnv           []string
+	onAuthFailure      func(userID string)
 	codexHome          string
 	systemPrompt       string
 	appendPrompt       string
@@ -287,6 +292,9 @@ func newAppServerSession(ctx context.Context, p appServerSessionParams) (*appSer
 		baseURL:             p.baseURL,
 		modelProvider:       p.modelProvider,
 		extraEnv:            append([]string(nil), p.extraEnv...),
+		todSSOUserID:        getenvFromList(p.extraEnv, todSSOUserIDEnv),
+		todSSOPlatform:      getenvFromList(p.extraEnv, todSSOPlatformEnv),
+		onAuthFailure:       p.onAuthFailure,
 		codexHome:           strings.TrimSpace(p.codexHome),
 		promptPreamble:      buildCodexPromptPreamble(p.systemPrompt, p.appendPrompt),
 		sessionTitlePrefix:  normalizeSessionTitlePrefix(p.sessionTitlePrefix),
@@ -1671,6 +1679,7 @@ func (s *appServerSession) handleItemCompleted(item map[string]any) {
 			ToolExitCode: exitCodePtr,
 			ToolSuccess:  &success,
 		})
+		s.detectTODSSOAuthFailure(output, status, exitCodePtr)
 
 	case "mcpToolCall":
 		tool, _ := item["tool"].(string)
@@ -1687,6 +1696,7 @@ func (s *appServerSession) handleItemCompleted(item map[string]any) {
 			ToolStatus:  strings.TrimSpace(status),
 			ToolSuccess: &success,
 		})
+		s.detectTODSSOAuthFailure(result, status, nil)
 
 	case "webSearch":
 		query, _ := item["query"].(string)
@@ -1708,6 +1718,44 @@ func (s *appServerSession) handleItemCompleted(item map[string]any) {
 			ToolStatus:  strings.TrimSpace(status),
 			ToolSuccess: &success,
 		})
+		s.detectTODSSOAuthFailure(result, status, nil)
+	}
+}
+
+func (s *appServerSession) detectTODSSOAuthFailure(output, status string, exitCode *int) {
+	if strings.TrimSpace(s.todSSOUserID) == "" || !looksLikeTODSSOAuthFailure(output) {
+		return
+	}
+	if strings.EqualFold(strings.TrimSpace(status), "completed") && (exitCode == nil || *exitCode == 0) {
+		return
+	}
+	s.authFailureOnce.Do(func() {
+		slog.Warn("codex: downstream auth failure detected",
+			"user_id", s.todSSOUserID, "platform", s.todSSOPlatform)
+		if s.onAuthFailure != nil {
+			s.onAuthFailure(s.todSSOUserID)
+		}
+		s.emit(core.Event{
+			Type:         core.EventAuthExpired,
+			AuthUserID:   s.todSSOUserID,
+			AuthPlatform: s.todSSOPlatform,
+			Content:      truncate(strings.TrimSpace(output), 200),
+		})
+	})
+}
+
+func looksLikeTODSSOAuthFailure(text string) bool {
+	t := strings.ToLower(text)
+	switch {
+	case strings.Contains(t, "unauthenticated"),
+		strings.Contains(t, "invalid token"),
+		strings.Contains(t, "http 401"),
+		strings.Contains(t, "401 unauthorized"):
+		return true
+	case strings.Contains(t, "invalid_request") && strings.Contains(t, "auth"):
+		return true
+	default:
+		return false
 	}
 }
 

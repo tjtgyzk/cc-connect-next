@@ -373,6 +373,7 @@ const (
 	EventError             EventType = "error"              // error occurred
 	EventPermissionRequest EventType = "permission_request" // agent requests permission via stdio protocol
 	EventThinking          EventType = "thinking"           // thinking/processing status
+	EventAuthExpired       EventType = "auth_expired"       // downstream credential rejected by a tool
 )
 
 // UserQuestion represents a structured question from AskUserQuestion.
@@ -401,6 +402,8 @@ type Event struct {
 	ToolStatus               string         // optional status for EventToolResult (e.g. completed/failed)
 	ToolExitCode             *int           // optional exit code for EventToolResult
 	ToolSuccess              *bool          // optional success flag for EventToolResult
+	AuthUserID               string         // populated for EventAuthExpired
+	AuthPlatform             string         // populated for EventAuthExpired
 	SessionID                string         // agent-managed session ID for conversation continuity
 	TurnID                   string         // optional agent-native turn ID, bound to this event
 	RequestID                string         // unique request ID for EventPermissionRequest
