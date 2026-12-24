@@ -286,12 +286,15 @@ const (
 	MsgVoiceTranscribeFailed         MsgKey = "voice_transcribe_failed"
 	MsgVoiceEmpty                    MsgKey = "voice_empty"
 
-	MsgTODSSOLoginRequired MsgKey = "tod_sso_login_required"
-	MsgTODSSOLoginPending  MsgKey = "tod_sso_login_pending"
-	MsgTODSSOLoggedIn      MsgKey = "tod_sso_logged_in"
-	MsgTODSSOLoginFailed   MsgKey = "tod_sso_login_failed"
-	MsgTODSSOAuthExpired   MsgKey = "tod_sso_auth_expired"
-	MsgTODSSOAuthRefreshed MsgKey = "tod_sso_auth_refreshed"
+	MsgTODSSOLoginRequired  MsgKey = "tod_sso_login_required"
+	MsgTODSSOLoginPending   MsgKey = "tod_sso_login_pending"
+	MsgTODSSOLoggedIn       MsgKey = "tod_sso_logged_in"
+	MsgTODSSOLoginFailed    MsgKey = "tod_sso_login_failed"
+	MsgTODSSOAuthExpired    MsgKey = "tod_sso_auth_expired"
+	MsgTODSSOAuthRefreshed  MsgKey = "tod_sso_auth_refreshed"
+	MsgLarkCLIOAuthRequired MsgKey = "lark_cli_oauth_required"
+	MsgLarkCLIOAuthReceived MsgKey = "lark_cli_oauth_received"
+	MsgLarkCLIOAuthFailed   MsgKey = "lark_cli_oauth_failed"
 
 	MsgTTSNotEnabled MsgKey = "tts_not_enabled"
 	MsgTTSStatus     MsgKey = "tts_status"
@@ -1863,6 +1866,27 @@ var messages = map[MsgKey]map[Language]string{
 		LangTraditionalChinese: "✅ TOD SSO 憑據已更新，請重新傳送剛才的問題。",
 		LangJapanese:           "✅ TOD SSO 認証情報を更新しました。前の質問を再送してください。",
 		LangSpanish:            "✅ Credencial de TOD SSO actualizada. Vuelva a enviar su pregunta anterior.",
+	},
+	MsgLarkCLIOAuthRequired: {
+		LangEnglish:            "🔐 This question references a Feishu document, so your Feishu document authorization is required. Open this link in your browser and approve the permissions; processing will continue automatically:\n%s",
+		LangChinese:            "🔐 该问题包含飞书文档，需要授权飞书文档权限。请在浏览器打开以下链接并确认授权，完成后会自动继续：\n%s",
+		LangTraditionalChinese: "🔐 此問題包含 Feishu 文件，需要授權 Feishu 文件權限。請在瀏覽器開啟以下連結並確認授權，完成後會自動繼續：\n%s",
+		LangJapanese:           "🔐 この質問には Feishu ドキュメントが含まれているため、ドキュメント権限の承認が必要です。次のリンクをブラウザで開いて承認してください。完了後は自動的に続行します:\n%s",
+		LangSpanish:            "🔐 Esta pregunta incluye un documento de Feishu, por lo que se requiere su autorización de documentos. Abra este enlace en su navegador y apruebe los permisos; el procesamiento continuará automáticamente:\n%s",
+	},
+	MsgLarkCLIOAuthReceived: {
+		LangEnglish:            "✅ Feishu authorization received; continuing with your original question…",
+		LangChinese:            "✅ 已收到飞书授权回调，正在继续处理原问题…",
+		LangTraditionalChinese: "✅ 已收到 Feishu 授權回呼，正在繼續處理原問題…",
+		LangJapanese:           "✅ Feishu の認可コールバックを受信しました。元の質問の処理を続行します…",
+		LangSpanish:            "✅ Se recibió la autorización de Feishu; continuando con su pregunta original…",
+	},
+	MsgLarkCLIOAuthFailed: {
+		LangEnglish:            "❌ Feishu document authorization failed: %v",
+		LangChinese:            "❌ 飞书文档授权失败：%v",
+		LangTraditionalChinese: "❌ Feishu 文件授權失敗：%v",
+		LangJapanese:           "❌ Feishu ドキュメントの認可に失敗しました: %v",
+		LangSpanish:            "❌ Error en la autorización de documentos de Feishu: %v",
 	},
 	MsgVoiceTranscribing: {
 		LangEnglish:            "🎙 Transcribing voice message...",

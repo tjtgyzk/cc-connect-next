@@ -193,6 +193,28 @@ type SessionUserReauthenticator interface {
 	ReauthenticateSessionUser(ctx context.Context, user SessionUserContext, notify func(MsgKey, ...interface{})) error
 }
 
+// SessionUserAuthDetector lets a platform decide whether the current message
+// requires a per-user interactive authorization (for example, a Feishu
+// document link that needs the user's own Feishu permissions).
+type SessionUserAuthDetector interface {
+	RequiresUserAuthorization(msg *Message) bool
+}
+
+// SessionUserTokenProvider lets a platform prepare per-user credentials (for
+// example, a lark-cli user access token) before an Agent process starts. The
+// returned environment entries are merged into the session environment.
+type SessionUserTokenProvider interface {
+	EnsureUserTokenEnv(ctx context.Context, user SessionUserContext, requireAuth bool, notify func(MsgKey, ...interface{})) ([]string, error)
+}
+
+// UserOAuthCallbackHandler lets a platform consume a pasted OAuth callback
+// URL before the engine treats it as a normal user message. Returning true
+// means the callback completed a pending authorization; the Engine replies
+// with a neutral acknowledgement and does not start an Agent turn.
+type UserOAuthCallbackHandler interface {
+	HandleUserOAuthCallback(msg *Message) bool
+}
+
 // ErrSessionUserBootstrapPending tells the Engine that the user was notified
 // and must complete an out-of-band action (for example, a browser sign-in)
 // before the Agent process can start. The turn ends quietly: the user already

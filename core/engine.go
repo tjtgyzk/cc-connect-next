@@ -621,6 +621,7 @@ type interactiveState struct {
 	currentMessageID    string
 	currentUserID       string
 	currentSessionKey   string
+	bootstrapEnv        map[string]string
 	// Audit input belongs to the adopted presentation, not current credentials.
 	currentTurnRecord        turnRecordInput // guarded by mu
 	currentTurnUserWait      *turnUserWait   // guarded by mu; one clock per native turn, retained by steer
@@ -3082,6 +3083,12 @@ func (e *Engine) handleMessage(p Platform, msg *Message) {
 		e.handleMessageRecall(p, msg)
 		return
 	}
+	if handler, ok := p.(UserOAuthCallbackHandler); ok && handler.HandleUserOAuthCallback(msg) {
+		slog.Info("user oauth callback handled",
+			"platform", p.Name(), "session", msg.SessionKey, "user", msg.UserID)
+		e.reply(p, msg.ReplyCtx, e.i18n.T(MsgLarkCLIOAuthReceived))
+		return
+	}
 
 	slog.Info("message received",
 		"platform", msg.Platform, "msg_id", msg.MessageID,
@@ -4597,20 +4604,6 @@ func (e *Engine) handleTODSSOAuthExpired(state *interactiveState, event Event) {
 // caller must abandon the turn because preparation failed (the user was
 // already notified).
 func (e *Engine) prepareSessionUserBootstrap(p Platform, msg *Message, agent Agent, interactiveKey string, session *Session) ([]string, bool) {
-	bootstrapper, ok := agent.(SessionUserBootstrapper)
-	if !ok {
-		slog.Debug("session user bootstrap: agent has no bootstrapper",
-			"platform", p.Name(), "agent", agent.Name())
-		return nil, true
-	}
-	if !e.agentSessionNeedsStart(interactiveKey, session) {
-		slog.Debug("session user bootstrap: existing agent process is reused",
-			"platform", p.Name(), "agent", agent.Name(), "session", msg.SessionKey)
-		return nil, true
-	}
-	slog.Info("session user bootstrap: starting",
-		"platform", p.Name(), "agent", agent.Name(),
-		"user_id", msg.UserID, "session", msg.SessionKey)
 	notify := func(key MsgKey, args ...interface{}) {
 		text := e.i18n.Tf(key, args...)
 		// Reply in the triggering chat: that is where the user is looking and
@@ -4630,29 +4623,105 @@ func (e *Engine) prepareSessionUserBootstrap(p Platform, msg *Message, agent Age
 		slog.Info("session user bootstrap: notified user",
 			"platform", p.Name(), "user_id", msg.UserID, "key", key)
 	}
-	env, err := bootstrapper.BootstrapSessionUser(e.ctx, SessionUserContext{
+	user := SessionUserContext{
 		Platform:   p.Name(),
 		SessionKey: msg.SessionKey,
 		UserID:     msg.UserID,
 		UserName:   msg.UserName,
-	}, notify)
-	if err != nil {
-		if errors.Is(err, ErrSessionUserBootstrapPending) {
-			// The Agent already sent the actionable message (for example a
-			// sign-in link). End the turn without starting a process; the
-			// user's next message re-enters this flow and resumes.
+	}
+	needsStart := e.agentSessionNeedsStart(interactiveKey, session)
+	requireAuth := false
+	if detector, ok := p.(SessionUserAuthDetector); ok {
+		requireAuth = detector.RequiresUserAuthorization(msg)
+	}
+	if requireAuth {
+		slog.Info("session user bootstrap: user authorization required",
+			"platform", p.Name(), "user_id", msg.UserID, "session", msg.SessionKey)
+	}
+	var platformEnv []string
+	if provider, ok := p.(SessionUserTokenProvider); ok && (needsStart || requireAuth) {
+		env, err := provider.EnsureUserTokenEnv(e.ctx, user, requireAuth, notify)
+		if err != nil {
+			slog.Error("session user token provider failed",
+				"platform", p.Name(), "session", msg.SessionKey,
+				"user_id", msg.UserID, "error", err)
+			e.reply(p, msg.ReplyCtx, e.i18n.Tf(MsgLarkCLIOAuthFailed, err))
 			return nil, false
 		}
-		slog.Error("session user bootstrap failed",
-			"platform", p.Name(), "session", msg.SessionKey,
-			"user_id", msg.UserID, "error", err)
-		e.reply(p, msg.ReplyCtx, e.i18n.Tf(MsgTODSSOLoginFailed, err))
-		return nil, false
+		platformEnv = env
 	}
+	if len(platformEnv) > 0 && !needsStart && e.interactiveStateNeedsEnv(interactiveKey, platformEnv) {
+		slog.Info("session user bootstrap: restarting agent to apply per-user token env",
+			"platform", p.Name(), "user_id", msg.UserID, "session", msg.SessionKey)
+		e.cleanupInteractiveState(interactiveKey)
+		needsStart = true
+	}
+	if !needsStart {
+		slog.Debug("session user bootstrap: existing agent process is reused",
+			"platform", p.Name(), "agent", agent.Name(), "session", msg.SessionKey)
+		return nil, true
+	}
+	slog.Info("session user bootstrap: starting",
+		"platform", p.Name(), "agent", agent.Name(),
+		"user_id", msg.UserID, "session", msg.SessionKey)
+	var env []string
+	if bootstrapper, ok := agent.(SessionUserBootstrapper); ok {
+		bootstrapEnv, err := bootstrapper.BootstrapSessionUser(e.ctx, user, notify)
+		if err != nil {
+			if errors.Is(err, ErrSessionUserBootstrapPending) {
+				// The Agent already sent the actionable message (for example a
+				// sign-in link). End the turn without starting a process; the
+				// user's next message re-enters this flow and resumes.
+				return nil, false
+			}
+			slog.Error("session user bootstrap failed",
+				"platform", p.Name(), "session", msg.SessionKey,
+				"user_id", msg.UserID, "error", err)
+			e.reply(p, msg.ReplyCtx, e.i18n.Tf(MsgTODSSOLoginFailed, err))
+			return nil, false
+		}
+		env = append(env, bootstrapEnv...)
+	} else {
+		slog.Debug("session user bootstrap: agent has no bootstrapper",
+			"platform", p.Name(), "agent", agent.Name())
+	}
+	env = append(env, platformEnv...)
 	slog.Info("session user bootstrap: completed",
 		"platform", p.Name(), "agent", agent.Name(),
 		"user_id", msg.UserID, "env_entries", len(env))
 	return env, true
+}
+
+func envSliceToMap(env []string) map[string]string {
+	out := make(map[string]string, len(env))
+	for _, entry := range env {
+		key, value, ok := strings.Cut(entry, "=")
+		if ok {
+			out[key] = value
+		}
+	}
+	return out
+}
+
+func (e *Engine) interactiveStateNeedsEnv(interactiveKey string, env []string) bool {
+	e.interactiveMu.Lock()
+	state := e.interactiveStates[interactiveKey]
+	e.interactiveMu.Unlock()
+	if state == nil {
+		return false
+	}
+	state.mu.Lock()
+	defer state.mu.Unlock()
+	if state.agentSession == nil || !state.agentSession.Alive() {
+		return false
+	}
+	for _, entry := range env {
+		key, value, ok := strings.Cut(entry, "=")
+		if ok && state.bootstrapEnv[key] != value {
+			return true
+		}
+	}
+	return false
 }
 
 // getOrCreateInteractiveState returns a newly-created backend session
@@ -4883,6 +4952,7 @@ func (e *Engine) getOrCreateInteractiveState(sessionKey string, p Platform, repl
 		eventsNeedResync:     true,
 		restartSessionSecret: restartSessionSecret,
 		restartNoncePath:     restartNoncePath,
+		bootstrapEnv:         envSliceToMap(bootstrapEnv),
 	}
 	adoptPendingFromPlaceholder(e.interactiveStates[sessionKey], newState)
 	state = newState

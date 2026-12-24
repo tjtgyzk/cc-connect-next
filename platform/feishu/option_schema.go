@@ -17,6 +17,8 @@ func feishuConfigOptions(defaultDomain string) []core.ConfigOption {
 		"allow_chat", "allow_from", "app_id", "app_secret", "callback_path", "domain", "done_emoji",
 		"enable_feishu_card", "encrypt_key", "group_only", "group_reply_all", "group_reply_all_chats",
 		"image_batch_window_ms", "mention_map", "peer_bots", "port", "progress_style", "reaction_emoji",
+		"lark_cli_oauth_callback_addr", "lark_cli_oauth_callback_path", "lark_cli_oauth_cache_dir",
+		"lark_cli_oauth_redirect_uri", "lark_cli_oauth_scopes",
 		"reply_to_trigger", "require_mention", "resolve_mentions", "respond_to_at_everyone_and_here",
 		"share_session_in_channel", "thread_isolation",
 		"turn_record_enabled", "turn_record_mode", "turn_record_wiki_token", "turn_record_app_token", "turn_record_table_id", "turn_record_fields",
@@ -81,6 +83,32 @@ func feishuConfigOptions(defaultDomain string) []core.ConfigOption {
 			option.Default = strconv.FormatInt(defaultImageBatchWindow.Milliseconds(), 10)
 			option.Description = "Batch consecutive images from one session after this quiet window in milliseconds. Zero uses the 500 ms fallback; negative values are rejected."
 			option.DescriptionZH = "同一会话的连续图片在该静默窗口（毫秒）后合并处理。0 仍使用 500 ms 回退值；负数会被拒绝。"
+		case "lark_cli_oauth_redirect_uri":
+			option.Type = "string"
+			option.Default = "empty"
+			option.Description = "OAuth redirect URI registered in the Feishu/Lark app for per-user lark-cli document authorization. The resulting user access token is injected as LARKSUITE_CLI_USER_ACCESS_TOKEN."
+			option.DescriptionZH = "在飞书/Lark 应用中登记的用户级 lark-cli 文档授权回调地址。获取的 user access token 会注入为 LARKSUITE_CLI_USER_ACCESS_TOKEN。"
+			option.Example = `lark_cli_oauth_redirect_uri = "https://example.com/feishu/oauth/callback"`
+		case "lark_cli_oauth_scopes":
+			option.Type = "string"
+			option.Default = "all"
+			option.Description = "Space-separated Feishu/Lark user scopes requested by the lark-cli document authorization link. 'all' (default) requests all document-related scopes enabled for the app, falling back to the built-in document scope set."
+			option.DescriptionZH = "lark-cli 飞书文档授权链接请求的用户权限，多个 scope 用空格分隔。'all'（默认）表示请求应用已开通的全部文档相关权限；无法查询时使用内置文档权限集合。"
+		case "lark_cli_oauth_cache_dir":
+			option.Type = "string"
+			option.Default = defaultLarkOAuthCacheDir
+			option.Description = "Directory for per-open_id lark-cli user OAuth token cache files (0600 JSON)."
+			option.DescriptionZH = "按 open_id 保存 lark-cli 用户 OAuth token 的缓存目录（0600 JSON 文件）。"
+		case "lark_cli_oauth_callback_addr":
+			option.Type = "string"
+			option.Default = "empty"
+			option.Description = "Optional local listen address for the Feishu/Lark OAuth callback HTTP server, for example :9821. Leave empty to use the callback-URL paste flow."
+			option.DescriptionZH = "可选的飞书/Lark OAuth 回调 HTTP 监听地址，例如 :9821。留空时使用回调 URL 粘贴流程。"
+		case "lark_cli_oauth_callback_path":
+			option.Type = "string"
+			option.Default = defaultLarkOAuthCallbackPath
+			option.Description = "HTTP path served by the built-in lark-cli OAuth callback server."
+			option.DescriptionZH = "内置 lark-cli OAuth 回调服务监听的 HTTP 路径。"
 		case "mention_map":
 			option.Type = "table"
 			option.Default = "empty"

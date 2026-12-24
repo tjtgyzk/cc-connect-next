@@ -3689,6 +3689,76 @@ Set the QQ Bot gateway intent bitmask.
 - Range: `1` to `+∞`
 - Example: `intents = 100663296`
 
+### `projects.platforms.options.lark_cli_oauth_cache_dir` — `feishu, lark`
+
+Directory for per-open_id lark-cli user OAuth token cache files (0600 JSON).
+
+- Source: `toml`
+- Placement: `[projects.platforms.options] (inside one [[projects.platforms]])`
+- Scope: `platform` (`feishu, lark`)
+- Type: `string`
+- Requirement: `optional`
+- Default: `~/.cc-connect-next/lark-cli-oauth`
+- Default source: `builtin`
+- Takes effect: `restart`
+- Example: `lark_cli_oauth_cache_dir = "~/.cc-connect-next/lark-cli-oauth"`
+
+### `projects.platforms.options.lark_cli_oauth_callback_addr` — `feishu, lark`
+
+Optional local listen address for the Feishu/Lark OAuth callback HTTP server, for example :9821. Leave empty to use the callback-URL paste flow.
+
+- Source: `toml`
+- Placement: `[projects.platforms.options] (inside one [[projects.platforms]])`
+- Scope: `platform` (`feishu, lark`)
+- Type: `string`
+- Requirement: `optional`
+- Default: `empty`
+- Default source: `builtin`
+- Takes effect: `restart`
+- Example: `lark_cli_oauth_callback_addr = "empty"`
+
+### `projects.platforms.options.lark_cli_oauth_callback_path` — `feishu, lark`
+
+HTTP path served by the built-in lark-cli OAuth callback server.
+
+- Source: `toml`
+- Placement: `[projects.platforms.options] (inside one [[projects.platforms]])`
+- Scope: `platform` (`feishu, lark`)
+- Type: `string`
+- Requirement: `optional`
+- Default: `/feishu/oauth/callback`
+- Default source: `builtin`
+- Takes effect: `restart`
+- Example: `lark_cli_oauth_callback_path = "/feishu/oauth/callback"`
+
+### `projects.platforms.options.lark_cli_oauth_redirect_uri` — `feishu, lark`
+
+OAuth redirect URI registered in the Feishu/Lark app for per-user lark-cli document authorization. The resulting user access token is injected as LARKSUITE_CLI_USER_ACCESS_TOKEN.
+
+- Source: `toml`
+- Placement: `[projects.platforms.options] (inside one [[projects.platforms]])`
+- Scope: `platform` (`feishu, lark`)
+- Type: `string`
+- Requirement: `optional`
+- Default: `empty`
+- Default source: `builtin`
+- Takes effect: `restart`
+- Example: `lark_cli_oauth_redirect_uri = "empty"`
+
+### `projects.platforms.options.lark_cli_oauth_scopes` — `feishu, lark`
+
+Space-separated Feishu/Lark user scopes requested by the lark-cli document authorization link. 'all' (default) requests all document-related scopes enabled for the app, falling back to the built-in document scope set.
+
+- Source: `toml`
+- Placement: `[projects.platforms.options] (inside one [[projects.platforms]])`
+- Scope: `platform` (`feishu, lark`)
+- Type: `string`
+- Requirement: `optional`
+- Default: `all`
+- Default source: `builtin`
+- Takes effect: `restart`
+- Example: `lark_cli_oauth_scopes = "all"`
+
 ### `projects.platforms.options.long_poll_timeout_ms` — `weixin`
 
 Set the Weixin long-poll timeout in milliseconds.

@@ -338,6 +338,7 @@ type Platform struct {
 	// noReplyToTrigger: when true, send via Create instead of Im.Message.Reply (no quote to the user's message).
 	noReplyToTrigger bool
 	resolveMentions  bool
+	userOAuth        *feishuUserOAuth
 	client           *lark.Client
 	replayClient     *lark.Client
 	replayClientMu   sync.Mutex
@@ -642,6 +643,7 @@ func newPlatform(name, domain string, opts map[string]any) (core.Platform, error
 		threadMode:                 threadMode,
 		resolveMentions:            resolveMentionsOpt,
 		noReplyToTrigger:           noReplyToTrigger,
+		userOAuth:                  newFeishuUserOAuth(opts, appID, appSecret, domain),
 		client:                     lark.NewClient(appID, appSecret, clientOpts...),
 		replayClient:               newFeishuReplayClient(appID, appSecret, domain),
 		dedup:                      &core.MessageDedup{},
@@ -857,6 +859,9 @@ func (p *Platform) Start(handler core.MessageHandler) error {
 	p.mu.Lock()
 	p.handler = handler
 	p.mu.Unlock()
+	if p.userOAuth != nil {
+		p.userOAuth.Start()
+	}
 
 	// In webhook mode (private/self-hosted Feishu/Lark), startup must not depend
 	// on a successful bot-info API call. Older private deployments may not support
@@ -6118,6 +6123,9 @@ func (p *Platform) updateCardEntity(ctx context.Context, h *feishuPreviewHandle,
 }
 
 func (p *Platform) Stop() error {
+	if p.userOAuth != nil {
+		p.userOAuth.Stop()
+	}
 	p.stopTurnRecording()
 	p.stopBotIdentityRecovery()
 	if p.isWSPrimary {

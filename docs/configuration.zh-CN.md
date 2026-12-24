@@ -3689,6 +3689,76 @@ Agent 连续指定分钟无事件时终止回合；0 表示禁用。
 - 范围: `1` 到 `+∞`
 - 示例: `intents = 100663296`
 
+### `projects.platforms.options.lark_cli_oauth_cache_dir` — `feishu, lark`
+
+按 open_id 保存 lark-cli 用户 OAuth token 的缓存目录（0600 JSON 文件）。
+
+- 来源：`toml`
+- 配置位置：`[projects.platforms.options] (inside one [[projects.platforms]])`
+- 作用域：`platform` (`feishu, lark`)
+- 类型：`string`
+- 要求：`可选`
+- 默认值：`~/.cc-connect-next/lark-cli-oauth`
+- 默认值来源：`builtin`
+- 生效方式：`restart`
+- 示例: `lark_cli_oauth_cache_dir = "~/.cc-connect-next/lark-cli-oauth"`
+
+### `projects.platforms.options.lark_cli_oauth_callback_addr` — `feishu, lark`
+
+可选的飞书/Lark OAuth 回调 HTTP 监听地址，例如 :9821。留空时使用回调 URL 粘贴流程。
+
+- 来源：`toml`
+- 配置位置：`[projects.platforms.options] (inside one [[projects.platforms]])`
+- 作用域：`platform` (`feishu, lark`)
+- 类型：`string`
+- 要求：`可选`
+- 默认值：`empty`
+- 默认值来源：`builtin`
+- 生效方式：`restart`
+- 示例: `lark_cli_oauth_callback_addr = "empty"`
+
+### `projects.platforms.options.lark_cli_oauth_callback_path` — `feishu, lark`
+
+内置 lark-cli OAuth 回调服务监听的 HTTP 路径。
+
+- 来源：`toml`
+- 配置位置：`[projects.platforms.options] (inside one [[projects.platforms]])`
+- 作用域：`platform` (`feishu, lark`)
+- 类型：`string`
+- 要求：`可选`
+- 默认值：`/feishu/oauth/callback`
+- 默认值来源：`builtin`
+- 生效方式：`restart`
+- 示例: `lark_cli_oauth_callback_path = "/feishu/oauth/callback"`
+
+### `projects.platforms.options.lark_cli_oauth_redirect_uri` — `feishu, lark`
+
+在飞书/Lark 应用中登记的用户级 lark-cli 文档授权回调地址。获取的 user access token 会注入为 LARKSUITE_CLI_USER_ACCESS_TOKEN。
+
+- 来源：`toml`
+- 配置位置：`[projects.platforms.options] (inside one [[projects.platforms]])`
+- 作用域：`platform` (`feishu, lark`)
+- 类型：`string`
+- 要求：`可选`
+- 默认值：`empty`
+- 默认值来源：`builtin`
+- 生效方式：`restart`
+- 示例: `lark_cli_oauth_redirect_uri = "empty"`
+
+### `projects.platforms.options.lark_cli_oauth_scopes` — `feishu, lark`
+
+lark-cli 飞书文档授权链接请求的用户权限，多个 scope 用空格分隔。'all'（默认）表示请求应用已开通的全部文档相关权限；无法查询时使用内置文档权限集合。
+
+- 来源：`toml`
+- 配置位置：`[projects.platforms.options] (inside one [[projects.platforms]])`
+- 作用域：`platform` (`feishu, lark`)
+- 类型：`string`
+- 要求：`可选`
+- 默认值：`all`
+- 默认值来源：`builtin`
+- 生效方式：`restart`
+- 示例: `lark_cli_oauth_scopes = "all"`
+
 ### `projects.platforms.options.long_poll_timeout_ms` — `weixin`
 
 设置微信长轮询超时（毫秒）。
