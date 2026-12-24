@@ -1,0 +1,70 @@
+core/engine.go
+  s_da8c471b2043f6::t_e1677d3cbe6cc5 3086-3091
+  s_da8c471b2043f6::t_0b851235c1a404 624,4955
+  s_90330325365e63::t_bd790004d03c17 4637-4640
+  s_da8c471b2043f6::t_d2b47453f04bb8 4626,4631-4636,4641-4680,4683-4686,4688,4695-4725
+  s_da8c471b2043f6::t_aa44bfbb2cf7cc 4726
+core/interfaces.go
+  s_da8c471b2043f6::t_3f21f484a2c06d 196-210,214,216-217
+  s_da8c471b2043f6::t_70b62708aff2dc 211-213,215
+platform/feishu/feishu.go
+  s_da8c471b2043f6::t_533e7a5f8bee79 341,646,862-864,6126-6128
+core/config_capability.go
+  s_90330325365e63::t_86bad1c0ddb784 713
+  s_90330325365e63::t_299c1a1adcc0e6 709,712
+  s_da8c471b2043f6::t_5cf35c60b29298 710-711
+platform/feishu/option_schema.go
+  s_da8c471b2043f6::t_568b8a3730724d 20-21,86-87,91-93,97-103,105-111
+  s_90330325365e63::t_299c1a1adcc0e6 88,104
+  s_90330325365e63::t_a40036b133537a 89-90,95-96
+  s_90330325365e63::t_af2e3620e3f493 94
+platform/feishu/user_oauth_test.go
+  s_90330325365e63::t_1780f7ef302d9e 40
+  s_da8c471b2043f6::t_3b77259ba338ec 1-39,41-186
+core/i18n.go
+  s_da8c471b2043f6::t_3911aa57b8ad76 289-294
+  s_da8c471b2043f6::t_a16b400a88fe04 295-297,1870-1890
+platform/feishu/user_oauth.go
+  s_90330325365e63::t_299c1a1adcc0e6 95
+  s_90330325365e63::t_a8b98ac71599a1 332-366
+  s_90330325365e63::t_a675e5486a5c2b 371-484
+  s_90330325365e63::t_6f5a84d8da56f7 664-680
+  s_da8c471b2043f6::t_b19093145514c5 1-17,19-26,40-45,47-83,87-94,96-98,100-109,112-121,123-184,186-193,195-327,329-331,367-370,485-497,500,503-663,681-701
+  s_da8c471b2043f6::t_3911aa57b8ad76 498-499,501-502
+  s_90330325365e63::t_dee29adc149b7e 27-39,84-86,99,110-111,122,185,194
+  s_90330325365e63::t_88871b49ef612a 18,328
+  s_da8c471b2043f6::t_68a901597c1ed3 46
+docs/configuration.md
+  s_90330325365e63::t_367cf49478ec64 3736,3750,3757,3760
+  s_da8c471b2043f6::t_ae6ba6944af490 3692-3735,3737-3749,3751-3756,3758-3759,3761
+config.example.toml
+  s_90330325365e63::t_299c1a1adcc0e6 1088-1092
+  s_90330325365e63::t_82f1248e484c29 1082-1087
+docs/configuration.zh-CN.md
+  s_90330325365e63::t_367cf49478ec64 3736,3750,3757,3760
+  s_da8c471b2043f6::t_ae6ba6944af490 3692-3735,3737-3749,3751-3756,3758-3759,3761
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f67e5a04a9d4e02e53b4ead832ef395b21fc37b5",
+  "prompts": {},
+  "sessions": {
+    "s_90330325365e63": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a779-1304-7593-bc54-ffaf8e36a2ef",
+        "model": "DeepSeek-Flash"
+      },
+      "human_author": "phil.ma <phil.ma@nio.com>"
+    },
+    "s_da8c471b2043f6": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1cee3-e9c8-7800-a105-2dd285d85092",
+        "model": "DeepSeek-V4.1-Flash"
+      },
+      "human_author": "phil.ma <phil.ma@nio.com>"
+    }
+  }
+}
